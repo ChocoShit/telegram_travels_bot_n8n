@@ -1,0 +1,175 @@
+\documentclass[11pt, a4paper]{article}
+
+% --- Codificación, idioma y tipografía ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{lmodern}
+
+% --- Márgenes y diseño de página ---
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{parskip}
+\usepackage{fancyhdr}
+
+% --- Gráficos, colores y enlaces ---
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% Ruta por defecto donde se almacenan las capturas del proyecto
+\graphicspath{{capturas/}}
+
+\definecolor{primaryblue}{RGB}{25, 65, 120}
+\definecolor{codebg}{RGB}{244, 246, 248}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=primaryblue,
+    urlcolor=primaryblue,
+    pdftitle={Informe Técnico: Asistente Inteligente de Viajes en Telegram}
+}
+
+% --- Encabezado y pie de página ---
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small\textcolor{gray}{Bot de Viajes en Telegram con n8n}}
+\rhead{\small\textcolor{gray}{Recuperación de Información}}
+\cfoot{\thepage}
+
+% --- Comando auxiliar para código en línea ---
+\newcommand{\inlinecode}[1]{\colorbox{codebg}{\texttt{#1}}}
+
+\begin{document}
+
+% --- Portada / Título ---
+\begin{center}
+    {\LARGE \textbf{\textcolor{primaryblue}{Desarrollo de un Asistente Inteligente de Viajes en Telegram mediante n8n y Recuperación de Información}}} \\[0.4cm]
+    {\large Informe Técnico de Implementación y Pruebas} \\[0.3cm]
+    {\normalsize \textbf{Autor:} Rodrigo Sebastián Moncada Arévalo}
+\end{center}
+
+\vspace{0.3cm}
+\hrule
+\vspace{0.6cm}
+
+% =========================================================================
+\section{Objetivo y Arquitectura General}
+El proyecto consiste en el diseño e implementación de un asistente conversacional en Telegram (\inlinecode{@SearchTravels\_bot}) orientado a la recuperación avanzada de información turística (búsqueda de vuelos, hoteles, tours y recomendaciones generales) sin coste de infraestructura ni suscripciones de pago.
+
+Para lograrlo, se desplegó una arquitectura local basada en contenedores Docker, orquestada mediante la plataforma de automatización de flujos \textbf{n8n} (flujo exportado en \inlinecode{bot\_travels.json}) y conectada a modelos de lenguaje gratuitos y motores de búsqueda web en tiempo real.
+
+% =========================================================================
+\section{Despliegue de Contenedores y Pasarela LLM Local}
+Con el fin de eliminar dependencias comerciales en el procesamiento de lenguaje natural, se levantaron dos servicios principales sobre \textbf{Docker Desktop} en entorno local:
+
+\begin{itemize}
+    \item \textbf{n8n (\inlinecode{n8nio/n8n}, puerto \inlinecode{5678}):} Motor de flujos de trabajo encargado de recibir los eventos de Telegram, gestionar la memoria, invocar herramientas de búsqueda y devolver las respuestas formateadas.
+    \item \textbf{freellmapi (puerto \inlinecode{3001}):} Pasarela local compatible con la especificación de API de OpenAI que enruta las peticiones hacia modelos de lenguaje gratuitos.
+\end{itemize}
+
+Dentro de n8n se configuró la credencial del nodo \textbf{OpenAI Chat Model} apuntando a la dirección interna \inlinecode{http://host.docker.internal:3001/v1} y seleccionando el modelo \inlinecode{auto}, verificando la comunicación exitosa entre ambos contenedores.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{docker_container.png}
+    \caption{Contenedores \texttt{n8n} y \texttt{freellmapi} activos en Docker Desktop.}
+    \label{fig:docker}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{n8n_openai_freellmapi_config.png}
+        \caption{Conexión de n8n con \texttt{freellmapi}.}
+        \label{fig:credencial}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{openai_config.png}
+        \caption{Selección del modelo \texttt{auto} en el nodo.}
+        \label{fig:modelo}
+    \end{minipage}
+\end{figure}
+
+% =========================================================================
+\section{Exposición Pública mediante Túnel Seguro (ngrok)}
+Dado que la API de Telegram exige una dirección HTTPS pública para entregar mensajes mediante \textit{webhooks} y la instancia de n8n se ejecuta de forma local, se configuró un túnel seguro utilizando \textbf{ngrok}.
+
+Se vinculó un dominio estático gratuito (\inlinecode{https://sliced-humorist-easiest.ngrok-free.dev}) redirigido al puerto local \inlinecode{http://localhost:5678}. Dicho dominio se estableció en la variable de entorno \inlinecode{WEBHOOK\_URL} del contenedor de n8n, garantizando enlaces permanentes de producción sin necesidad de reconfigurar el bot en cada reinicio.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{dominio_ngrok.png}
+    \caption{Sesión activa en ngrok redirigiendo tráfico HTTPS hacia el puerto local 5678.}
+    \label{fig:ngrok}
+\end{figure}
+
+% =========================================================================
+\section{Diseño del Flujo y Configuración del Agente de IA}
+El flujo de trabajo en n8n (respaldado en \inlinecode{bot\_travels.json}) se articuló en torno a un nodo \textbf{AI Agent} integrado con los siguientes componentes:
+
+\begin{itemize}
+    \item \textbf{Recepción (\inlinecode{Telegram Trigger}):} Escucha eventos entrantes de tipo \inlinecode{message} a través del \textit{webhook} público y extrae el texto de la consulta mediante la expresión \inlinecode{\{\{ \$json.message.text \}\}}.
+    \item \textbf{Razonamiento e Instrucciones (\inlinecode{AI Agent}):} Se definió un \textit{System Message} estructurado que obliga al agente a detectar el idioma del usuario para responder en esa misma lengua, interpretar comandos específicos (\inlinecode{/vuelo}, \inlinecode{/hotel}, \inlinecode{/tour}) así como lenguaje natural, y abstenerse de inventar tarifas o enlaces no presentes en los resultados.
+    \item \textbf{Memoria Conversacional (\inlinecode{Simple Memory}):} Se incorporó una ventana de contexto de las últimas 5 interacciones indexada por el identificador único de cada chat (\inlinecode{\{\{ \$('Telegram Trigger').item.json.message.chat.id \}\}}), permitiendo encadenar preguntas de seguimiento sobre un mismo destino.
+    \item \textbf{Herramientas de Recuperación (\textit{Tools}):} Se conectó \textbf{SerpApi (Google Search)} para obtener datos actualizados de vuelos, horarios, precios y alojamientos, junto con \textbf{Wikipedia} para recuperar contexto histórico, cultural y geográfico.
+    \item \textbf{Salida (\inlinecode{Send a text message}):} Envía la respuesta procesada (\inlinecode{\{\{ \$json.output \}\}}) al chat correspondiente en Telegram con la firma automática de n8n desactivada.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{nodos.png}
+    \caption{Arquitectura completa del flujo \texttt{Bot\_travels} publicado en n8n.}
+    \label{fig:nodos}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{telegram_trigger.png}
+        \caption{Configuración del disparador de Telegram.}
+        \label{fig:trigger}
+    \end{minipage}\hfill
+    \begin{minipage}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{agent.png}
+        \caption{Parámetros y \textit{System Message} del agente.}
+        \label{fig:agent}
+    \end{minipage}
+\end{figure}
+
+% =========================================================================
+\section{Pruebas de Funcionamiento y Resultados}
+Una vez publicado el flujo en producción, se validó el funcionamiento integral del asistente directamente desde la interfaz de Telegram mediante una secuencia de planificación de viaje a París:
+
+\begin{itemize}
+    \item \textbf{Comandos estructurados:} Se ejecutaron las consultas \inlinecode{/vuelo madrid - paris - 01/01/27}, \inlinecode{/hotel paris - 01/01/27} y \inlinecode{/tour paris}. El agente seleccionó correctamente las herramientas de recuperación y devolvió aerolíneas, duraciones de trayecto, rangos estimados de tarifas, barrios recomendados y actividades turísticas organizadas por categorías.
+    \item \textbf{Consultas abiertas y persistencia de contexto:} Al formular posteriormente la pregunta abierta \textit{``y que comidas de recomiendas probar en francia?''} sin repetir el destino de la búsqueda, el bot conservó el contexto geográfico gracias a la memoria conversacional y generó una guía gastronómica pertinente.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{bot_1.png}
+        \caption{Saludo y comando \texttt{/vuelo}.}
+        \label{fig:bot1}
+    \end{minipage}\hfill
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{bot_2.png}
+        \caption{Consulta de hoteles con \texttt{/hotel}.}
+        \label{fig:bot2}
+    \end{minipage}\hfill
+    \begin{minipage}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{bot_3.png}
+        \caption{Tours y memoria de contexto.}
+        \label{fig:bot3}
+    \end{minipage}
+\end{figure}
+
+\end{document}

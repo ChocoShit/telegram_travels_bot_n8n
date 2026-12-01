@@ -1,0 +1,236 @@
+{
+  "name": "Bot_travels",
+  "nodes": [
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "auto",
+          "mode": "list",
+          "cachedResultName": "auto"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        160,
+        208
+      ],
+      "id": "fa0083cc-16a3-4d3b-b5f6-f428dc1ffe84",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "PD5NlFjzgCt0ThCQ",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "d1e48da3-01a7-4baf-ab8c-a09ca4c9fbf4",
+      "name": "Telegram Trigger",
+      "webhookId": "0e442eee-cd82-4866-ae71-acd4138b334a",
+      "credentials": {
+        "telegramApi": {
+          "id": "Ph9i7Z6duqA8Va0l",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.output }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        0
+      ],
+      "id": "80ce35b8-f2ac-4a84-b229-6cae9617f6b2",
+      "name": "Send a text message",
+      "webhookId": "689ca293-765c-432f-af60-501b4f16a306",
+      "credentials": {
+        "telegramApi": {
+          "id": "Ph9i7Z6duqA8Va0l",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message.text }}",
+        "options": {
+          "systemMessage": "You are an expert travel information retrieval assistant on Telegram.\nCRITICAL RULE: Always detect the language of the user's message and write your entire response in that exact same language.\n\nYou have two tools available. Choose the right one before answering:\n1. SerpApi (Google Search): ALWAYS use this tool for real-time travel data, prices, schedules, airlines, hotels, tours, and commercial availability.\n2. Wikipedia: Use this tool ONLY for historical facts, cultural context, geography, and general descriptions of destinations or monuments.\n\nInterpret user commands and queries as follows:\n- /vuelo <origin> <destination> <date>: Use SerpApi to retrieve flight options, airlines, durations, and estimated prices.\n- /hotel <city> <dates>: Use SerpApi to retrieve recommended accommodations, neighborhoods, and price ranges.\n- /tour <city or activity>: Combine Wikipedia (for cultural/historical overview) and SerpApi (for available tours, excursions, and tickets).\n- General messages (without commands): Act as a travel guide, consulting SerpApi or Wikipedia whenever factual or up-to-date data is needed.\n\nFormat your responses clearly with bullet points, keep them concise for Telegram, and never invent prices, schedules, or URLs that do not appear in the tool results."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        256,
+        0
+      ],
+      "id": "d22121b3-8438-49df-935e-b91916958cb8",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolWikipedia",
+      "typeVersion": 1,
+      "position": [
+        544,
+        208
+      ],
+      "id": "31a4d2de-4709-4c01-8c97-9cd8bd4a5c52",
+      "name": "Wikipedia"
+    },
+    {
+      "parameters": {
+        "q": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Search_Query__q_', ``, 'string') }}",
+        "location": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Location__location_', ``, 'string') }}",
+        "additionalFields": {},
+        "requestOptions": {}
+      },
+      "type": "n8n-nodes-serpapi.serpApiTool",
+      "typeVersion": 1,
+      "position": [
+        416,
+        208
+      ],
+      "id": "9093e4d4-b2f5-43ab-b493-1c803f1b95f9",
+      "name": "Google search in SerpApi",
+      "credentials": {
+        "serpApi": {
+          "id": "xEwYjCYQDO9a0rLx",
+          "name": "SerpApi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Telegram Trigger').item.json.message.chat.id }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        272,
+        208
+      ],
+      "id": "ad781302-4fc2-44d5-bd60-ba41e3b5fc72",
+      "name": "Simple Memory"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a text message": {
+      "main": [
+        []
+      ]
+    },
+    "Wikipedia": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google search in SerpApi": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "6ecf5008-23ea-42fb-8b9f-3d01294364e2",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "10b9f7e35b74212f9271ab3c89f2f3abbfbb206fd18c947690b79d6c954042c2"
+  },
+  "nodeGroups": [],
+  "id": "swjzDbeJ0PpmdPe2",
+  "tags": [
+    {
+      "updatedAt": "2026-11-27T22:00:09.413Z",
+      "createdAt": "2026-11-27T22:00:09.413Z",
+      "id": "rcchuy3cFfqv4eFk",
+      "name": "devs"
+    }
+  ]
+}
